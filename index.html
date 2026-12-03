@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>热电偶 · 结构拆解与测温（Three.js）</title>
+<style>
+  :root{
+    --bg0:#3389E7; --panel:#0F3A69; --panel2:#0A2C52; --line:#2A5A93;
+    --txt:#F2F8FF; --sub:#BBD6F2; --acc:#E0542F; --acc2:#3FA9F5; --ok:#39B54A;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg0);color:var(--txt);
+    font-family:"Microsoft YaHei","PingFang SC","SimHei",system-ui,sans-serif}
+  #app{display:grid;grid-template-columns:272px 1fr 312px;grid-template-rows:1fr 118px;
+    grid-template-areas:"list stage info" "ops ops ops";height:100%}
+
+  #list{grid-area:list;background:var(--panel);border-right:1px solid var(--line);box-shadow:6px 0 22px rgba(4,20,40,.28);
+    display:flex;flex-direction:column;min-height:0}
+  .hd{padding:16px 18px 10px;border-bottom:1px solid var(--line)}
+  .hd h1{margin:0;font-size:16px}
+  .hd p{margin:6px 0 0;font-size:11.5px;color:var(--sub);line-height:1.6}
+  .items{padding:10px;overflow:auto;flex:1}
+  .item{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;
+    border:1px solid transparent;cursor:pointer;transition:.15s;margin-bottom:6px}
+  .item:hover{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
+  .item.active{background:#245D9B;border-color:var(--acc)}
+  .item .no{width:22px;height:22px;flex:none;border-radius:6px;background:rgba(255,255,255,.14);color:var(--sub);
+    font-size:11px;display:grid;place-items:center;font-weight:700}
+  .item.active .no{background:var(--acc);color:#fff}
+  .item .nm{font-size:13px;font-weight:600}
+  .item .en{font-size:10.5px;color:#A8C6E8;margin-top:2px}
+  .item .dot{width:8px;height:8px;border-radius:50%;margin-left:auto;flex:none}
+
+  #stage{grid-area:stage;position:relative;
+    background:radial-gradient(125% 95% at 50% 6%, #63ABF5 0%, #3389E7 52%, #2A76CC 100%);
+    overflow:hidden;cursor:grab}
+  #stage.dragging{cursor:grabbing}
+  canvas{display:block;position:absolute;inset:0;z-index:0}
+  #labels{position:absolute;inset:0;pointer-events:none;z-index:3}
+  .lab{position:absolute;transform:translate(-50%,-50%);background:#13427A;
+    border:1px solid rgba(190,220,255,.65);border-radius:9px;padding:5px 9px;font-size:12px;
+    white-space:nowrap;color:#EAF2FB;box-shadow:0 6px 18px rgba(0,0,0,.55);opacity:0}
+  .lab b{color:#FFB08A}
+  .hint{position:absolute;z-index:4;left:16px;top:14px;font-size:11.5px;color:#D6E8FA;line-height:1.7;
+    pointer-events:none}
+  .hint b{color:#FFFFFF}
+
+  #info{grid-area:info;background:var(--panel);border-left:1px solid var(--line);box-shadow:-6px 0 22px rgba(4,20,40,.28);
+    display:flex;flex-direction:column;min-height:0;overflow:auto}
+  .ib{padding:16px 18px;border-bottom:1px solid var(--line)}
+  .ib h2{margin:0;font-size:17px;color:#fff}
+  .ib .en{font-size:11px;color:#A8C6E8;margin-top:3px;letter-spacing:.5px}
+  .kv{display:flex;gap:8px;font-size:12px;line-height:1.75;margin-top:8px}
+  .kv .k{color:#A9C7E8;width:44px;flex:none}
+  .kv .v{color:#EAF3FF}
+  .readout{display:flex;align-items:baseline;gap:6px;margin-top:2px}
+  .readout .big{font-size:38px;font-weight:800;color:#FFD3BE;font-variant-numeric:tabular-nums}
+  .readout .u{font-size:14px;color:var(--sub)}
+  .bar{height:6px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3FA9F5,#E0542F)}
+  .note{font-size:11.5px;color:#BBD6F2;line-height:1.7;margin-top:8px}
+
+  #ops{grid-area:ops;background:var(--panel2);border-top:1px solid var(--line);
+    display:flex;align-items:center;gap:14px;padding:0 18px}
+  .grp{display:flex;gap:8px;align-items:center}
+  .sep{width:1px;height:34px;background:var(--line);margin:0 6px}
+  button{background:#1B4E86;color:var(--txt);border:1px solid #3670B0;border-radius:10px;
+    padding:9px 14px;font-size:13px;cursor:pointer;transition:.15s;white-space:nowrap}
+  button:hover{border-color:#5D93CE;background:#215D9E}
+  button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+  button.ghost{background:transparent}
+  .slider{display:flex;align-items:center;gap:10px;flex:1;min-width:180px}
+  .slider label{font-size:12px;color:#C6DCF4;white-space:nowrap}
+  input[type=range]{flex:1;accent-color:var(--acc)}
+  .val{font-size:13px;color:#FF9E7A;width:74px;text-align:right;font-variant-numeric:tabular-nums}
+  .tip{font-size:11.5px;color:#A8C6E8}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="list">
+    <div class="hd">
+      <h1>热电偶 · 零件清单</h1>
+      <p>点击零件看资料；拆解后每个零件旁浮出名称卡片</p>
+    </div>
+    <div class="items" id="items"></div>
+  </aside>
+
+  <main id="stage">
+    <div id="labels"></div>
+    <div class="hint">
+      <b>拖动</b> 旋转　<b>滚轮</b> 缩放<br>
+      <b>点击零件</b> 看资料　<b>拆解</b> 看内部
+    </div>
+  </main>
+
+  <aside id="info">
+    <div class="ib">
+      <h2 id="pName">保护套管</h2>
+      <div class="en" id="pEn">PROTECTIVE SHEATH</div>
+      <div class="kv"><span class="k">材料</span><span class="v" id="pMat">—</span></div>
+      <div class="kv"><span class="k">作用</span><span class="v" id="pUse">—</span></div>
+      <div class="kv"><span class="k">要点</span><span class="v" id="pTip">—</span></div>
+    </div>
+    <div class="ib">
+      <div class="kv"><span class="k">状态</span><span class="v" id="pState">已装回 · 待测温</span></div>
+      <div class="readout"><span class="big" id="tempVal">25</span><span class="u">℃</span></div>
+      <div class="kv" style="margin-top:2px"><span class="k">热电势</span><span class="v" id="emfVal">0.000 mV</span></div>
+      <div class="bar"><i id="tempBar"></i></div>
+      <div class="note" id="note">K 型热电偶，冷端 0 ℃；量程 0–800 ℃。热端温度越高，热电势越大。</div>
+    </div>
+  </aside>
+
+  <footer id="ops">
+    <div class="grp">
+      <button id="btnRotate">自动旋转</button>
+      <button id="btnExplode">拆解</button>
+      <button id="btnAssemble" class="ghost">装回</button>
+      <button id="btnReset" class="ghost">复位</button>
+    </div>
+    <div class="sep"></div>
+    <div class="grp">
+      <button id="btnMeasure">开始测温</button>
+    </div>
+    <div class="slider">
+      <label>热端温度</label>
+      <input id="tSlider" type="range" min="0" max="800" step="5" value="25">
+      <span class="val" id="tSliderVal">25 ℃</span>
+    </div>
+    <span class="tip">K 型 / 0–800 ℃</span>
+  </footer>
+</div>
+
+<script src="lib/three.min.js"></script>
+<script>
+(() => {
+  const stage = document.getElementById('stage');
+  const labelsBox = document.getElementById('labels');
+  const itemsBox = document.getElementById('items');
+
+  // ============ 场景 ============
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(36, 1, 1, 4000);
+  camera.position.set(0, 0, 332);
+
+  const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(stage.clientWidth, stage.clientHeight);
+  stage.appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.66));
+  const key = new THREE.DirectionalLight(0xffffff, 0.95); key.position.set(150, 230, 200);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xA9C8E8, 0.55); fill.position.set(-190, 60, -160);
+  scene.add(fill);
+  const hotLight = new THREE.PointLight(0xFF6A33, 0, 260);
+  scene.add(hotLight);
+
+  const root = new THREE.Group();
+  const parts = new THREE.Group();
+  root.add(parts); root.position.y = -6; scene.add(root);
+
+  // ============ 零件 ============
+  const PARTS = [];
+  const Y0 = -62, Y1 = 58;          // 保护套管上下
+
+  const matSteel = new THREE.MeshPhongMaterial({color:0x7E8B99, shininess:130, specular:0xffffff});
+  const matSteelDark = new THREE.MeshPhongMaterial({color:0x8A97A6, shininess:90});
+  const matCeramic = new THREE.MeshPhongMaterial({color:0xEFEADE, shininess:30});
+  const matBox = new THREE.MeshPhongMaterial({color:0x3B4757, shininess:55});
+  const matA = new THREE.MeshPhongMaterial({color:0xC0562E, shininess:80});
+  const matB = new THREE.MeshPhongMaterial({color:0x2E6FA8, shininess:80});
+  const matHot = new THREE.MeshPhongMaterial({color:0xD9502E, emissive:0x220502, shininess:120});
+
+  function addPart(id, name, en, color, mat, use, tip, meshes, explode, anchor){
+    const g = new THREE.Group();
+    meshes.forEach(m => g.add(m));
+    parts.add(g);
+    PARTS.push({id, name, en, color, mat, use, tip, group:g,
+                explode:new THREE.Vector3(...explode), base:new THREE.Vector3(0,0,0)});
+  }
+
+  // ① 热接点（测量端）
+  const hotBead = new THREE.Mesh(new THREE.SphereGeometry(2.9, 24, 18), matHot);
+  hotBead.position.y = Y0 + 5;
+  addPart('hot','热接点（测量端）','HOT JUNCTION','#D9502E',
+    '两电极焊接球',
+    '感受被测温度 T，A、B 在此焊成一点',
+    '焊点越小热容越小、响应越快；这里就是“测量端”',
+    [hotBead], [0, -34, 0]);
+
+  // ②③ 热电极 A / B
+  const wireA = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 112, 14), matA);
+  const wireA2 = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 12, 14), matA);
+  wireA2.position.set(-2.6 * 0.6, Y0 + 12, 0);
+  wireA2.rotation.z = 0.42;
+  const eA = new THREE.Group();
+  const wa = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 116, 14), matA);
+  wa.position.set(-2.6, 4, 0); eA.add(wa);
+  addPart('a','热电极 A（镍铬）','THERMOELECTRODE A · NiCr','#C0562E',
+    '镍铬合金（K 型正极）',
+    '与 B 配成热电偶，产生热电势',
+    'K 型正极是镍铬（NiCr）；材料成分决定分度表，不能随意替换',
+    [eA], [-36, 4, 0]);
+
+  const eB = new THREE.Group();
+  const wb = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 116, 14), matB);
+  wb.position.set(2.6, 4, 0); eB.add(wb);
+  addPart('b','热电极 B（镍硅）','THERMOELECTRODE B · NiSi','#2E6FA8',
+    '镍硅合金（K 型负极）',
+    '与 A 配成热电偶',
+    'K 型负极是镍硅（NiSi）；A、B 反接，读数会反号',
+    [eB], [36, 4, 0]);
+
+  // ④ 绝缘套管（双孔刚玉）
+  const insu = new THREE.Group();
+  const insuBody = new THREE.Mesh(new THREE.CylinderGeometry(5.4, 5.4, 104, 24), matCeramic);
+  insuBody.position.y = 2; insu.add(insuBody);
+  // 两个穿线孔（用深色细柱示意）
+  [-2.6, 2.6].forEach(x => {
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 106, 12),
+      new THREE.MeshPhongMaterial({color:0xD8D2C4, shininess:20}));
+    h.position.set(x, 2, 0); insu.add(h);
+    const bore = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 107, 12),
+      new THREE.MeshPhongMaterial({color:0x6E6A60}));
+    bore.position.set(x, 2, 0); insu.add(bore);
+  });
+  addPart('insu','绝缘套管（双孔刚玉）','CERAMIC INSULATOR','#F2EFE6',
+    '高纯氧化铝（刚玉）',
+    '两电极穿孔隔离，防止短路与漏电',
+    '绝缘下降会造成分流误差；高温长期使用要防瓷管炸裂',
+    [insu], [-78, 2, 0]);
+
+  // ⑤ 保护套管
+  const sheath = new THREE.Group();
+  const sh = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 9.5, 120, 40, 1, true), matSteel);
+  sh.position.y = -2; sheath.add(sh);
+  const shBottom = new THREE.Mesh(new THREE.SphereGeometry(9.5, 28, 18, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), matSteel);
+  shBottom.position.y = Y0; sheath.add(shBottom);
+  const shRim = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.6, 10, 40), matSteelDark);
+  shRim.position.y = Y1; shRim.rotation.x = Math.PI / 2; sheath.add(shRim);
+  addPart('sheath','保护套管（316L）','PROTECTIVE SHEATH','#B8C3CE',
+    '316L 不锈钢',
+    '保护电极、耐压耐蚀，隔绝被测介质',
+    '管壁越薄响应越快、但耐压下降；腐蚀场合要选材质',
+    [sheath], [78, 2, 0]);
+
+  // ⑥ 安装螺纹
+  const mount = new THREE.Group();
+  const nut = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 9, 6), matSteelDark);
+  nut.position.y = 46; mount.add(nut);
+  const thread = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 12, 28), matSteel);
+  thread.position.y = 55; mount.add(thread);
+  addPart('mount','安装螺纹（M27×2）','MOUNTING THREAD','#8A97A6',
+    '不锈钢螺纹 / 法兰',
+    '把热电偶固定在设备壁上并密封',
+    '螺纹要涂密封胶或加垫片，否则漏气会带来测温误差',
+    [mount], [0, 22, 52]);
+
+  // ⑦ 接线盒（冷端）
+  const jbox = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(21, 15, 16), matBox);
+  box.position.y = 76; jbox.add(box);
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(22, 2.2, 17), matSteelDark);
+  lid.position.y = 85.5; jbox.add(lid);
+  [-5, 5].forEach(x => {
+    const term = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 6, 12), matA);
+    term.position.set(x, 88, 0); jbox.add(term);
+  });
+  const nipple = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 10, 20), matSteel);
+  nipple.position.y = 63; jbox.add(nipple);
+  addPart('box','接线盒（冷端）','TERMINAL BOX · COLD JUNCTION','#2C3542',
+    '工程塑料 + 端子',
+    '接线、保护冷端，冷端温度在这里',
+    '冷端不是 0 ℃ 时读数要修正：E(T,0)=E(T,T₀)+E(T₀,0)',
+    [jbox], [0, 42, 0]);
+
+  // ============ 状态 ============
+  const S = {
+    t: 25, tShow: 25,
+    explode: 0, explodeTarget: 0,
+    rotY: -0.35, rotX: 0.10, autoRotate: true,
+    selected: null, measuring: false
+  };
+  const K = 0.04159375;   // 33.275 mV @ 800 ℃（与课件一致）
+
+  // ============ 标签 ============
+  const labEls = {};
+  PARTS.forEach(p => {
+    const d = document.createElement('div');
+    d.className = 'lab'; d.innerHTML = '<b>' + p.name + '</b>';
+    labelsBox.appendChild(d); labEls[p.id] = d;
+  });
+  const v3 = new THREE.Vector3(), box3 = new THREE.Box3();
+  function updateLabels(){
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const cols = {L:[], R:[]};
+    PARTS.forEach(p => {
+      const el = labEls[p.id];
+      const show = S.explode > 0.55 || S.selected === p.id;
+      if (!show){ el.style.opacity = '0'; return; }
+      box3.setFromObject(p.group); box3.getCenter(v3); v3.project(camera);
+      const px = (v3.x * 0.5 + 0.5) * w, py = (-v3.y * 0.5 + 0.5) * h;
+      cols[px < w / 2 ? 'L' : 'R'].push({el, y:py});
+    });
+    ['L','R'].forEach(k => {
+      const arr = cols[k].sort((a,b) => a.y - b.y);
+      const x = k === 'L' ? w * 0.115 : w * 0.885;
+      let last = -1e9;
+      arr.forEach(o => {
+        let y = Math.max(28, Math.min(h - 28, o.y));
+        if (y - last < 34) y = last + 34;
+        o.el.style.left = x + 'px';
+        o.el.style.top = y + 'px';
+        o.el.style.opacity = '1';
+        last = y;
+      });
+    });
+  }
+
+  // ============ 列表 ============
+  PARTS.forEach((p, i) => {
+    const d = document.createElement('div');
+    d.className = 'item'; d.dataset.id = p.id;
+    d.innerHTML = '<span class="no">' + (i + 1) + '</span>' +
+      '<span><span class="nm">' + p.name + '</span><span class="en" style="display:block">' + p.en + '</span></span>' +
+      '<span class="dot" style="background:' + p.color + '"></span>';
+    d.onclick = () => select(p.id);
+    itemsBox.appendChild(d);
+  });
+  function select(id){
+    S.selected = id;
+    [...itemsBox.children].forEach(c => c.classList.toggle('active', c.dataset.id === id));
+    const p = PARTS.find(x => x.id === id);
+    document.getElementById('pName').textContent = p.name;
+    document.getElementById('pEn').textContent = p.en;
+    document.getElementById('pMat').textContent = p.mat;
+    document.getElementById('pUse').textContent = p.use;
+    document.getElementById('pTip').textContent = p.tip;
+  }
+  select('sheath');
+
+  // ============ 交互 ============
+  let dragging = false, lastX = 0, lastY = 0, moved = 0;
+  const dom = renderer.domElement;
+  dom.addEventListener('pointerdown', e => {
+    dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
+    stage.classList.add('dragging'); dom.setPointerCapture(e.pointerId);
+  });
+  dom.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+    S.rotY += dx * 0.008;
+    S.rotX = Math.max(-0.7, Math.min(0.7, S.rotX + dy * 0.005));
+    S.autoRotate = false; sync();
+  });
+  dom.addEventListener('pointerup', e => {
+    dragging = false; stage.classList.remove('dragging');
+    if (moved < 5){
+      const r = dom.getBoundingClientRect();
+      const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
+                                  -((e.clientY - r.top) / r.height) * 2 + 1);
+      const ray = new THREE.Raycaster(); ray.setFromCamera(m, camera);
+      const hits = ray.intersectObjects(parts.children, true);
+      if (hits.length){
+        let o = hits[0].object;
+        while (o && !PARTS.some(p => p.group === o)) o = o.parent;
+        const p = PARTS.find(x => x.group === o);
+        if (p) select(p.id);
+      }
+    }
+  });
+  dom.addEventListener('wheel', e => {
+    e.preventDefault();
+    camera.position.z = Math.max(170, Math.min(620, camera.position.z + e.deltaY * 0.35));
+  }, {passive:false});
+
+  // ============ 按钮 ============
+  const btnRotate = document.getElementById('btnRotate');
+  const btnExplode = document.getElementById('btnExplode');
+  const btnAssemble = document.getElementById('btnAssemble');
+  const btnReset = document.getElementById('btnReset');
+  const btnMeasure = document.getElementById('btnMeasure');
+  const slider = document.getElementById('tSlider');
+
+  function sync(){
+    btnRotate.classList.toggle('on', S.autoRotate);
+    btnExplode.classList.toggle('on', S.explodeTarget > 0.5);
+    btnMeasure.classList.toggle('on', S.measuring);
+    document.getElementById('pState').textContent =
+      (S.explodeTarget > 0.5 ? '已拆解' : '已装回') + (S.measuring ? ' · 测温中' : '');
+  }
+  btnRotate.onclick = () => { S.autoRotate = !S.autoRotate; sync(); };
+  btnExplode.onclick = () => { S.explodeTarget = 1; sync(); };
+  btnAssemble.onclick = () => { S.explodeTarget = 0; sync(); };
+  btnReset.onclick = () => {
+    S.explodeTarget = 0; S.measuring = false; S.t = 25; slider.value = 25;
+    S.rotY = -0.35; S.rotX = 0.10; S.autoRotate = true; camera.position.z = 332; sync();
+  };
+  btnMeasure.onclick = () => {
+    if (S.measuring){ S.measuring = false; sync(); return; }
+    S.measuring = true; S.t = 25; slider.value = 25; sync();
+    setTimeout(() => { S.t = 780; slider.value = 780; }, 420);
+  };
+  slider.oninput = e => { S.t = +e.target.value; S.measuring = false; sync(); };
+
+  // ============ 光晕贴图 ============
+  const glowTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d').createRadialGradient(64, 64, 2, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,200,150,1)');
+    g.addColorStop(0.35, 'rgba(255,120,60,.55)');
+    g.addColorStop(1, 'rgba(255,80,40,0)');
+    const ctx2 = c.getContext('2d'); ctx2.fillStyle = g; ctx2.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, transparent:true,
+    opacity:0, depthWrite:false, blending:THREE.AdditiveBlending}));
+  glow.scale.set(34, 34, 1);
+  glow.position.y = Y0 + 5;
+  scene.add(glow);
+
+  // ============ 循环 ============
+  const clock = new THREE.Clock();
+  function tick(){
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    if (S.autoRotate) S.rotY += dt * 0.42;
+    root.rotation.y += (S.rotY - root.rotation.y) * Math.min(1, dt * 8);
+    root.rotation.x += (S.rotX - root.rotation.x) * Math.min(1, dt * 8);
+
+    S.explode += (S.explodeTarget - S.explode) * Math.min(1, dt * 3.6);
+    PARTS.forEach(p => p.group.position.copy(p.base).addScaledVector(p.explode, S.explode));
+
+    const camZ = 332 + 128 * S.explode;
+    camera.position.z += (camZ - camera.position.z) * Math.min(1, dt * 3.0);
+
+    S.tShow += (S.t - S.tShow) * Math.min(1, dt * (S.measuring ? 1.9 : 6));
+
+    // 热端发光
+    const k = Math.min(1, S.tShow / 800);
+    matHot.emissive.setRGB(0.13 + 0.75 * k, 0.02 + 0.22 * k * k, 0.01);
+    matHot.color.setRGB(0.85 + 0.15 * k, 0.32 + 0.45 * k, 0.18 + 0.3 * k);
+    glow.material.opacity = 0.15 + 0.85 * k;
+    glow.scale.setScalar(22 + 46 * k);
+    hotLight.intensity = 0.15 + 1.4 * k;
+    hotLight.position.set(0, Y0 + 5, 0);
+
+    const emf = K * S.tShow;
+    document.getElementById('tempVal').textContent = Math.round(S.tShow);
+    document.getElementById('emfVal').textContent = emf.toFixed(3) + ' mV';
+    document.getElementById('tSliderVal').textContent = Math.round(S.t) + ' ℃';
+    document.getElementById('tempBar').style.width = (Math.min(1, S.tShow / 800) * 100) + '%';
+
+    renderer.render(scene, camera);
+    updateLabels();
+    requestAnimationFrame(tick);
+  }
+
+  function onResize(){
+    const w = stage.clientWidth, h = stage.clientHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', onResize);
+  onResize(); sync(); tick();
+
+  // 演示：?demo=explode / ?demo=hot
+  (function demo(){
+    const m = new URLSearchParams(location.search).get('demo');
+    if (!m) return;
+    setTimeout(() => {
+      if (m === 'explode'){ S.explodeTarget = 1; S.explode = 1; S.autoRotate = false; camera.position.z = 430; }
+      if (m === 'hot'){ S.t = 780; S.tShow = 780; slider.value = 780; S.autoRotate = false; }
+      sync();
+    }, 260);
+  })();
+})();
+</script>
+</body>
+</html>
